@@ -17,6 +17,40 @@ Features:
 - OLED display support for text messages.
 - Designed to be easily extensible and adaptable for educational robotics.
 
+Default Pinout (ESP32):
+-----------------------
+- Motors:
+    - Motor A1 -> GPIO 4
+    - Motor A2 -> GPIO 19
+    - Motor B1 -> GPIO 5
+    - Motor B2 -> GPIO 18
+
+- Buzzer:
+    - Buzzer  -> GPIO 2
+
+- OLED Display:
+    - SDA -> GPIO 21
+    - SCL -> GPIO 22
+
+- Buttons:
+    - Button L -> GPIO 16
+    - Button R -> GPIO 17
+
+- Ultrasonic Sensor:
+    - TRIG_F -> GPIO 32
+    - ECHO_F -> GPIO 39
+    - TRIG_L -> GPIO 13
+    - ECHO_L -> GPIO 15
+    - ECHO_R -> GPIO 36
+
+- IR Sensors:
+    - IR1 -> GPIO 12
+    - IR2 -> GPIO 14
+    - IR3 -> GPIO 27
+    - IR4 -> GPIO 26
+    - IR5 -> GPIO 25
+    - IR6 -> GPIO 33
+
 Usage Example:
 --------------
 You can initialize the car with the standard pin configuration:
@@ -41,7 +75,7 @@ Or customize specific pins:
 
 
 
-from machine import Pin, PWM, SoftI2C, time_pulse_us
+from machine import Pin, PWM, SoftI2C, time_pulse_us, ADC
 import time
 import framebuf
 
@@ -283,6 +317,26 @@ class Button:
         # Return True if the button is pressed (low state)
         return self.button.value() == 0
 
+# ============================
+# IR Class
+# ============================
+
+class IR:
+    def __init__(self, ir_pins):
+        self.IR_PINS = ir_pins
+        self.ADC_PINS = [ADC(Pin(pin)) for pin in self.IR_PINS]
+
+        for adc_pin in self.ADC_PINS:
+            # Set the ADC reading resolution to 12 bits (0-4095) for better precision.
+            adc_pin.width(ADC.WIDTH_12BIT)
+            # Set the attenuation to a higher value to read the full voltage range (0-3.3V).
+            adc_pin.atten(ADC.ATTN_11DB)
+
+    def read_ir(self, detect_color = False):
+        if detect_color == False:
+            return [adc_pin.read() for adc_pin in self.ADC_PINS]
+
+        return ['w' if adc_pin.read() >= 100 else 'b' for adc_pin in self.ADC_PINS]
 
 # ============================
 # OBOCar Class
@@ -302,7 +356,8 @@ class OBOCar:
         'triggerL': 13,
         'echoL': 15,
         'triggerR': 23,
-        'echoR': 36
+        'echoR': 36,
+        'ir_array' : [12, 14, 27, 26, 25, 33],
     }
     
     def __init__(self, pins=None):
@@ -346,6 +401,9 @@ class OBOCar:
         # Initialize Buttons
         self.buttonL = Button(self.pins['buttonL'])
         self.buttonR = Button(self.pins['buttonR'])
+
+        # Initialize IR Array
+        self.ir_array = IR(self.PINS['ir_array'])
         
         self.stop()
         
@@ -465,7 +523,51 @@ class OBOCar:
             self.OLED.fill(0)  # Clear the display
             self.OLED.text(message, x, y, 1)  # Display message
             self.OLED.show()  # Update the display
-    
+
+    def display_with_alignment(self, message, v_align = None, h_align = None, x = 0, y = 0):
+        """
+        Display a message on the OLED screen with optional alignment.
+        If alignment is provided, it overrides x and y.
+        
+        message: The message to display. Can contain newlines.
+        v_align: 'top', 'middle', 'bottom'
+        h_align: 'left', 'center', 'right'
+        x: The x-coordinate of the message (default is 0)
+        y: The y-coordinate of the message (default is 0)
+        """
+        if not self.OLED:
+            return
+
+        self.OLED.fill(0)
+        
+        lines = message.split('\n')
+        num_lines = len(lines)
+        text_height = num_lines * 8  # Assuming 8 pixels per character height
+
+        start_y = y
+        if v_align == 'middle':
+            start_y = (self.OLED.height - text_height) // 2
+        elif v_align == 'bottom':
+            start_y = self.OLED.height - text_height
+        elif v_align == 'top':
+            start_y = 0
+
+        for i, line in enumerate(lines):
+            line_width = len(line) * 8 # Assuming 8 pixels per character width
+            current_x = x
+            if h_align == 'center':
+                current_x = (self.OLED.width - line_width) // 2
+            elif h_align == 'right':
+                current_x = self.OLED.width - line_width
+            elif h_align == 'left':
+                current_x = 0
+            
+            current_y = start_y + (i * 8)
+            
+            self.OLED.text(line, max(0, current_x), max(0, current_y), 1)
+
+        self.OLED.show()
+
     def start_tone(self):
         self.buzzer.play_sequence(start_tone_sequence)
         
@@ -502,7 +604,3 @@ class OBOCar:
             return None
             
         return self.pins[pin_type]
-
-
-
-
